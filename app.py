@@ -5,7 +5,7 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from scipy.cluster.hierarchy import linkage, dendrogram
 from modules.data_loader import load_data
-from modules.preprocessing import clean_missing, normalize
+from modules.preprocessing import clean_missing, normalize, remove_duplicates, encode_categorical, find_duplicates, encoding_preview
 from modules.clustering import run, elbow, best_k_from_elbow, sil, sil_samples, summary, project, reps, max_diameter
 
 st.set_page_config(page_title='Mini-Projet FD1', page_icon='📊', layout='wide')
@@ -15,6 +15,10 @@ sns.set_theme(style='whitegrid')
 # ── Session state flags ────────────────────────────────────────────────────
 if 'nettoyage_ok' not in st.session_state:
     st.session_state.nettoyage_ok = False
+if 'doublons_ok' not in st.session_state:
+    st.session_state.doublons_ok = False
+if 'encodage_ok' not in st.session_state:
+    st.session_state.encodage_ok = False
 if 'normalisation_ok' not in st.session_state:
     st.session_state.normalisation_ok = False
 if 'clustering_ok' not in st.session_state:
@@ -86,6 +90,8 @@ with st.sidebar:
     fichier_ok = f is not None
     st.markdown(f"{'✅' if fichier_ok else '⬜'} Fichier chargé")
     st.markdown(f"{'✅' if st.session_state.nettoyage_ok else '⬜'} Nettoyage appliqué")
+    st.markdown(f"{'✅' if st.session_state.doublons_ok else '⬜'} Doublons traités")
+    st.markdown(f"{'✅' if st.session_state.encodage_ok else '⬜'} Encodage appliqué")
     st.markdown(f"{'✅' if st.session_state.normalisation_ok else '⬜'} Normalisation appliquée")
     st.markdown(f"{'✅' if st.session_state.clustering_ok else '⬜'} Clustering effectué")
 
@@ -102,6 +108,8 @@ with st.sidebar:
             if 'orig' in st.session_state:
                 st.session_state.df = st.session_state.orig.copy()
                 st.session_state.nettoyage_ok = False
+                st.session_state.doublons_ok = False
+                st.session_state.encodage_ok = False
                 st.session_state.normalisation_ok = False
                 st.session_state.clustering_ok = False
             st.session_state.confirm_reset = False
@@ -135,6 +143,8 @@ if st.session_state.get('name') != f.name:
     st.session_state.orig = df0.copy()
     st.session_state.df = df0.copy()
     st.session_state.nettoyage_ok = False
+    st.session_state.doublons_ok = False
+    st.session_state.encodage_ok = False
     st.session_state.normalisation_ok = False
     st.session_state.clustering_ok = False
 
@@ -175,7 +185,7 @@ if volet == 'Clustering':
 # ══════════════════════════════════════════════════════════════════════════════
 if volet == 'Prétraitement':
     st.header('1. Volet Prétraitement')
-    tabs = st.tabs(['🔍 Exploration', '🧹 Nettoyage', '📐 Normalisation', '📊 Visualisation'])
+    tabs = st.tabs(['🔍 Exploration', '🧹 Nettoyage', '🔤 Encodage', '📐 Normalisation', '📊 Visualisation'])
 
     # ── Exploration ────────────────────────────────────────────────────────
     with tabs[0]:
@@ -236,8 +246,129 @@ if volet == 'Prétraitement':
         mdf = pd.DataFrame(missing_rows)
         st.dataframe(mdf, use_container_width=True)
 
-    # ── Normalisation ──────────────────────────────────────────────────────
+        # Doublons
+        st.markdown('---')
+        st.subheader('Traitement des doublons')
+
+        dups = find_duplicates(df)
+        n_extra = int(df.duplicated().sum())
+        n_concernees = len(dups)
+        n_groupes = int(dups['Groupe de doublons'].nunique()) if n_concernees else 0
+
+        d1, d2, d3 = st.columns(3)
+        d1.metric('Doublons (copies en trop)', n_extra,
+                  help='Nombre de lignes supprimées avec la stratégie « première/dernière occurrence ».')
+        d2.metric('Lignes concernées', n_concernees,
+                  help='Toutes les lignes impliquées dans un doublon, y compris l’exemplaire d’origine.')
+        d3.metric('Groupes de lignes identiques', n_groupes,
+                  help='Nombre de lignes distinctes qui apparaissent plusieurs fois.')
+
+        if n_extra == 0:
+            st.success('✅ Aucune ligne en double détectée.')
+        else:
+            st.warning(f"⚠️ **{n_extra} ligne(s) en double** détectée(s), réparties en **{n_groupes} groupe(s)**.")
+            with st.expander(f'👁️ Voir les {n_concernees} lignes concernées', expanded=True):
+                st.caption(
+                    'Les lignes identiques sont regroupées (même numéro de groupe). '
+                    "L'index à gauche est la position d'origine de la ligne dans le dataset."
+                )
+                st.dataframe(dups, use_container_width=True, height=min(500, 45 + 35 * n_concernees))
+
+            strat_dup = st.selectbox(
+                'Stratégie pour les doublons',
+                ['Garder la première occurrence', 'Garder la dernière occurrence', 'Supprimer toutes les occurrences'],
+                help="Première/dernière : on garde un exemplaire de chaque ligne. "
+                     "Supprimer toutes : on retire aussi l'exemplaire d'origine."
+            )
+            n_supp = n_concernees if strat_dup == 'Supprimer toutes les occurrences' else n_extra
+            st.caption(f"Après application : **{len(df) - n_supp}** lignes restantes ({n_supp} supprimée(s)).")
+
+            if st.button('🧹 Appliquer le traitement des doublons', use_container_width=True):
+                new_df = remove_duplicates(df, strat_dup)
+                st.session_state.df = new_df
+                st.session_state.doublons_ok = True
+                st.toast(f"✅ {len(df) - len(new_df)} ligne(s) supprimée(s). Dataset : {len(new_df)} lignes.")
+                st.rerun()
+
+    # ── Encodage ───────────────────────────────────────────────────────────
     with tabs[2]:
+        st.subheader('Encodage des colonnes non numériques')
+
+        if not cats:
+            st.success("✅ Aucune colonne non numérique — pas d'encodage nécessaire.")
+        else:
+            st.info(
+                f"ℹ️ **{len(cats)} colonne(s) non numérique(s)** : le clustering n'utilise que les colonnes "
+                "numériques, il faut donc les encoder pour qu'elles soient prises en compte."
+            )
+            if total_nan > 0:
+                st.warning(
+                    "⚠️ Des valeurs manquantes sont présentes : elles restent NaN après encodage "
+                    "(One-Hot : 0 partout). Pensez à appliquer le nettoyage (onglet Nettoyage)."
+                )
+
+            st.markdown('#### Colonnes non numériques')
+            card_rows = []
+            for c in cats:
+                sr = df[c]
+                card_rows.append({
+                    'Colonne': c, 'Type': str(sr.dtype), 'Nb catégories': int(sr.nunique()),
+                    'Valeurs manquantes': int(sr.isna().sum()),
+                    'Exemples': ', '.join(map(str, sr.dropna().unique()[:3])),
+                })
+            st.dataframe(pd.DataFrame(card_rows), use_container_width=True)
+
+            sel_enc = st.multiselect(
+                'Colonnes à encoder', cats, default=cats,
+                help='Seules les colonnes non numériques sont proposées.'
+            )
+            method_enc = st.radio(
+                "Type d'encodage",
+                ['Label Encoding', 'One-Hot Encoding', 'Encodage fréquence'], horizontal=True,
+                help='Label : un entier par catégorie. One-Hot : une colonne 0/1 par catégorie. Fréquence : la fréquence de la catégorie.'
+            )
+            st.caption(
+                'ℹ️ Label : compact mais crée un ordre artificiel entre catégories. '
+                'One-Hot : sans ordre, mais ajoute autant de colonnes que de catégories. '
+                'Fréquence : une seule colonne, mais deux catégories de même fréquence deviennent identiques.'
+            )
+
+            if sel_enc:
+                n_new = int(sum(df[c].nunique() for c in sel_enc))
+                if method_enc == 'One-Hot Encoding':
+                    st.info(f"ℹ️ One-Hot : {len(sel_enc)} colonne(s) remplacée(s) par **{n_new} nouvelle(s) colonne(s)**.")
+                    if n_new > 50:
+                        st.warning('⚠️ Beaucoup de colonnes vont être créées (> 50). Préférez Label ou Fréquence pour les colonnes à nombreuses catégories.')
+                id_like = [c for c in sel_enc if len(df) > 1 and df[c].nunique() == len(df)]
+                if id_like:
+                    st.warning(
+                        f"⚠️ {', '.join(id_like)} : chaque ligne a une valeur différente "
+                        "(probablement un identifiant). Cette colonne n'est pas utile au clustering."
+                    )
+                with st.expander('👁️ Aperçu de la correspondance (avant application)'):
+                    prev = encoding_preview(df, sel_enc, method_enc)
+                    if len(prev) > 500:
+                        st.caption(f'Aperçu limité aux 500 premières lignes sur {len(prev)}.')
+                    st.dataframe(prev.head(500), use_container_width=True, height=320)
+
+            if st.button("🔤 Appliquer l'encodage", use_container_width=True):
+                if not sel_enc:
+                    st.warning('⚠️ Sélectionnez au moins une colonne.')
+                else:
+                    new_df = encode_categorical(df, sel_enc, method_enc)
+                    st.session_state.df = new_df
+                    st.session_state.encodage_ok = True
+                    st.toast(
+                        f"✅ Encodage ({method_enc}) appliqué sur {len(sel_enc)} colonne(s). "
+                        f"Colonnes : {df.shape[1]} → {new_df.shape[1]}."
+                    )
+                    st.rerun()
+
+            st.markdown('#### Dataset')
+            st.dataframe(df, use_container_width=True, height=480)
+
+    # ── Normalisation ──────────────────────────────────────────────────────
+    with tabs[3]:
         st.info('ℹ️ Les valeurs négatives après Standardisation sont normales. Avec Min-Max, les valeurs sont entre 0 et 1.')
 
         if not nums:
@@ -265,7 +396,7 @@ if volet == 'Prétraitement':
             st.dataframe(df, use_container_width=True, height=480)
 
     # ── Visualisation ──────────────────────────────────────────────────────
-    with tabs[3]:
+    with tabs[4]:
         typ = st.radio('Type de graphique', ['Boxplot', 'Scatter plot', 'Histogramme'], horizontal=True)
 
         if not nums:
