@@ -3,23 +3,25 @@ import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
+import math
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 from sklearn.neighbors import KNeighborsClassifier
-from sklearn.pipeline import Pipeline
-from sklearn.metrics import (
-    accuracy_score,
-    classification_report,
-    confusion_matrix
-)
-import math
 from sklearn.naive_bayes import GaussianNB
+from sklearn.linear_model import LinearRegression
+from sklearn.pipeline import Pipeline
 from sklearn.utils.multiclass import type_of_target
 from sklearn.metrics import (
     accuracy_score,
     classification_report,
     confusion_matrix,
-    ConfusionMatrixDisplay
+    ConfusionMatrixDisplay,
+    mean_squared_error,
+    mean_absolute_error,
+    r2_score,
+    precision_score,
+    recall_score,
+    f1_score,
 )
 from scipy.cluster.hierarchy import linkage, dendrogram
 from modules.data_loader import load_data
@@ -84,8 +86,8 @@ def afficher_dendrogramme_diana(X, seuil):
 st.markdown("""
 <div class='hero'>
   <h1>Interface Fouille de Données 1</h1>
-  <b>Prétraitement + Clustering</b><br>
-  K-Means | K-Medoids | DBSCAN | DIANA | AGNES
+  <b>Prétraitement + Clustering + Classification + Régression</b><br>
+  K-Means | K-Medoids | DBSCAN | DIANA | AGNES | KNN | Naive Bayes | Régression linéaire
 </div>
 """, unsafe_allow_html=True)
 
@@ -99,9 +101,7 @@ with st.sidebar:
 
     st.markdown('---')
     st.markdown('### 🧭 Navigation')
-    volet = st.radio('Choisir le volet', ['Prétraitement', 'Clustering', 'Classification'])
-
-
+    volet = st.radio('Choisir le volet', ['Prétraitement', 'Clustering', 'Classification', 'Régression'])
 
     st.markdown('---')
     st.markdown('### 🔄 État du pipeline')
@@ -689,262 +689,10 @@ elif volet == 'Clustering':
 # ══════════════════════════════════════════════════════════════════════════════
 # VOLET CLASSIFICATION
 # ══════════════════════════════════════════════════════════════════════════════
-
-else:
-    st.header('3. Classification')
-    st.subheader('Algorithme KNN (K-Nearest Neighbors)')
-
-    st.info(
-        "Le KNN est un algorithme de classification supervisée. "
-        "Il classe une observation selon les classes de ses K plus proches voisins."
-    )
-
-    # Vérification des colonnes
-    if len(df.columns) < 2:
-        st.warning("⚠️ Le dataset doit contenir au moins deux colonnes.")
-        st.stop()
-
-    # Choix de la variable cible
-    st.markdown("### 1. Configuration des données")
-
-    target = st.selectbox(
-        "Choisir la variable cible (Target)",
-        df.columns
-    )
-
-    # Variables explicatives numériques
-    available_features = [
-        c for c in nums if c != target
-    ]
-
-    if not available_features:
-        st.warning(
-            "⚠️ Aucune variable numérique explicative disponible. "
-            "Encodez d'abord les variables catégorielles dans Prétraitement."
-        )
-        st.stop()
-
-    features = st.multiselect(
-        "Choisir les variables explicatives",
-        available_features,
-        default=available_features
-    )
-
-    if not features:
-        st.warning("⚠️ Sélectionnez au moins une variable explicative.")
-        st.stop()
-
-    # Préparation des données
-    data = df[features + [target]].dropna()
-
-    X = data[features]
-    y = data[target]
-    # Vérifier que la cible contient des classes
-    if pd.api.types.is_numeric_dtype(y):
-        if y.nunique() > 20:
-            st.error(
-            "La variable cible semble continue. "
-            "KNN Classification nécessite une variable catégorielle."
-        )
-        st.stop()
-        st.markdown("### 2. Informations sur les données")
-
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Observations disponibles", len(data))
-    c2.metric("Variables explicatives", len(features))
-    c3.metric("Nombre de classes", y.nunique())
-
-    if y.nunique() < 2:
-        st.warning("⚠️ La variable cible doit contenir au moins deux classes.")
-        st.stop()
-
-    if len(data) < 5:
-        st.warning("⚠️ Pas assez de données pour effectuer une classification.")
-        st.stop()
-
-    st.markdown("#### Répartition des classes")
-    st.dataframe(
-        y.value_counts().rename_axis("Classe").reset_index(name="Effectif"),
-        use_container_width=True
-    )
-
-    # Paramètres
-    st.markdown("---")
-    st.markdown("### 3. Paramètres du KNN")
-
-    col1, col2, col3 = st.columns(3)
-
-    test_size = col1.slider(
-        "Pourcentage des données de test",
-        10, 40, 20, 5
-    )
-
-    weights = col2.selectbox(
-        "Pondération des voisins",
-        ["uniform", "distance"],
-        help="uniform : même poids pour chaque voisin. distance : les voisins proches ont plus d'influence."
-    )
-
-    metric = col3.selectbox(
-        "Distance",
-        ["euclidean", "manhattan"],
-        help="Euclidean : distance euclidienne. Manhattan : somme des différences absolues."
-    )
-
-    # Division apprentissage / test
-    test_count = math.ceil(len(data) * test_size / 100)
-    train_count = len(data) - test_count
-
-    if train_count < 1 or test_count < 1:
-        st.warning("⚠️ Nombre de données insuffisant pour cette division.")
-        st.stop()
-
-    # Stratification uniquement si chaque classe peut être représentée
-    class_counts = y.value_counts()
-    stratify_y = (
-        y if class_counts.min() >= 2
-        and test_count >= y.nunique()
-        and train_count >= y.nunique()
-        else None
-    )
-
-    if stratify_y is None:
-        st.warning(
-            "⚠️ La répartition exacte des classes entre apprentissage "
-            "et test n'est pas garantie."
-        )
-
-    X_train, X_test, y_train, y_test = train_test_split(
-        X,
-        y,
-        test_size=test_size / 100,
-        random_state=42,
-        stratify=stratify_y
-    )
-
-    st.caption(
-        f"Apprentissage : {len(X_train)} observations | "
-        f"Test : {len(X_test)} observations"
-    )
-
-    k = st.slider(
-        "Nombre de voisins (K)",
-        min_value=1,
-        max_value=min(20, len(X_train)),
-        value=min(5, len(X_train))
-    )
-
-    # Lancement du KNN
-    st.markdown("---")
-
-    if st.button("🚀 Lancer la classification KNN", use_container_width=True):
-
-        with st.spinner("Classification en cours..."):
-
-            # Pipeline : normalisation + KNN
-            model = Pipeline([
-                ("scaler", StandardScaler()),
-                ("knn", KNeighborsClassifier(
-                    n_neighbors=k,
-                    weights=weights,
-                    metric=metric
-                ))
-            ])
-
-            model.fit(X_train, y_train)
-
-            # Prédictions
-            y_pred = model.predict(X_test)
-
-            # Évaluation
-            accuracy = accuracy_score(y_test, y_pred)
-
-            st.success("✅ Classification KNN terminée avec succès !")
-
-            # Métriques
-            st.markdown("### 4. Résultats de classification")
-
-            c1, c2, c3 = st.columns(3)
-
-            c1.metric("Accuracy", f"{accuracy * 100:.2f}%")
-            c2.metric("Données d'apprentissage", len(X_train))
-            c3.metric("Données de test", len(X_test))
-
-            # Rapport de classification
-            st.markdown("#### Rapport de classification")
-
-            report = classification_report(
-                y_test,
-                y_pred,
-                output_dict=True,
-                zero_division=0
-            )
-
-            report_df = pd.DataFrame(report).T.round(4)
-
-            st.dataframe(
-                report_df,
-                use_container_width=True
-            )
-
-            # Matrice de confusion
-            st.markdown("#### Matrice de confusion")
-
-            cm = confusion_matrix(
-                y_test,
-                y_pred,
-                labels=model.classes_
-            )
-
-            fig, ax = plt.subplots(figsize=(8, 6))
-
-            sns.heatmap(
-                cm,
-                annot=True,
-                fmt="d",
-                cmap="Blues",
-                xticklabels=model.classes_,
-                yticklabels=model.classes_,
-                ax=ax
-            )
-
-            ax.set_xlabel("Classe prédite")
-            ax.set_ylabel("Classe réelle")
-            ax.set_title("Matrice de confusion - KNN")
-
-            st.pyplot(fig, use_container_width=True)
-
-            # Tableau des prédictions
-            st.markdown("#### Détail des prédictions")
-
-            results = X_test.copy()
-            results["Classe réelle"] = y_test
-            results["Classe prédite"] = y_pred
-            results["Résultat"] = np.where(
-                y_test.to_numpy() == y_pred,
-                "Correct",
-                "Incorrect"
-            )
-
-            st.dataframe(
-                results,
-                use_container_width=True
-            )
-
-            # Téléchargement
-            st.download_button(
-                "⬇️ Télécharger les résultats (CSV)",
-                results.to_csv(index=False).encode("utf-8"),
-                "resultats_knn.csv",
-                "text/csv",
-                use_container_width=True
-            )
-
-else:
-    
+elif volet == 'Classification':
     st.header('3. Classification')
 
-    # Choix de l'algorithme
+    # 1. Choix de l'algorithme
     st.subheader("1. Choix de l'algorithme")
 
     algorithm = st.selectbox(
@@ -963,12 +711,12 @@ else:
             "et suppose une distribution gaussienne des variables."
         )
 
-    # Vérification du dataset
+    # 2. Vérification du dataset
     if len(df.columns) < 2:
         st.warning("Le dataset doit contenir au moins deux colonnes.")
         st.stop()
 
-    # Choix de la cible
+    # 3. Configuration des données
     st.markdown("### 2. Configuration des données")
 
     target = st.selectbox(
@@ -976,7 +724,6 @@ else:
         df.columns
     )
 
-    # Sélection des variables explicatives numériques
     available_features = [
         c for c in nums if c != target
     ]
@@ -998,13 +745,13 @@ else:
         st.warning("Sélectionnez au moins une variable explicative.")
         st.stop()
 
-    # Préparation des données
+    # 4. Préparation des données
     data = df[features + [target]].dropna()
 
     X = data[features]
     y = data[target]
 
-    # Vérification du type de cible
+    # Vérification de la variable cible
     target_type = type_of_target(y)
 
     if target_type not in ["binary", "multiclass"]:
@@ -1020,8 +767,7 @@ else:
 
     if y.value_counts().min() < 2:
         st.warning(
-            "Chaque classe doit contenir au moins deux observations "
-            "pour effectuer une séparation apprentissage/test."
+            "Chaque classe doit contenir au moins deux observations."
         )
         st.stop()
 
@@ -1029,10 +775,11 @@ else:
         st.warning("Pas assez de données pour effectuer la classification.")
         st.stop()
 
-    # Informations sur les données
+    # 5. Informations sur les données
     st.markdown("### 3. Informations sur les données")
 
     c1, c2, c3 = st.columns(3)
+
     c1.metric("Observations disponibles", len(data))
     c2.metric("Variables explicatives", len(features))
     c3.metric("Nombre de classes", y.nunique())
@@ -1046,7 +793,7 @@ else:
         use_container_width=True
     )
 
-    # Paramètres de séparation
+    # 6. Paramètres d'apprentissage
     st.markdown("---")
     st.markdown("### 4. Paramètres d'apprentissage")
 
@@ -1058,7 +805,6 @@ else:
         step=5
     )
 
-    # Division apprentissage / test
     test_count = math.ceil(len(data) * test_size / 100)
     train_count = len(data) - test_count
 
@@ -1094,7 +840,7 @@ else:
         f"Test : {len(X_test)} observations"
     )
 
-    # Paramètres spécifiques à KNN
+    # 7. Paramètres spécifiques à KNN
     if algorithm == "KNN":
 
         col1, col2, col3 = st.columns(3)
@@ -1116,7 +862,7 @@ else:
             ["euclidean", "manhattan"]
         )
 
-    # Entraînement et évaluation
+    # 8. Entraînement et évaluation
     st.markdown("---")
 
     if st.button(
@@ -1139,7 +885,6 @@ else:
                 ])
 
             else:
-                # Modèle Gaussian Naive Bayes
                 model = GaussianNB()
 
             # Entraînement
@@ -1148,14 +893,14 @@ else:
             # Prédictions
             y_pred = model.predict(X_test)
 
-            # Calcul de l'accuracy
+            # Accuracy
             accuracy = accuracy_score(y_test, y_pred)
 
             st.success(
                 f"Classification {algorithm} terminée avec succès !"
             )
 
-            # Résultats
+            # 9. Résultats
             st.markdown("### 5. Résultats de classification")
 
             c1, c2, c3 = st.columns(3)
@@ -1184,7 +929,9 @@ else:
             # Matrice de confusion
             st.markdown("#### Matrice de confusion")
 
-            labels = list(pd.unique(y))
+            labels = model.classes_ if algorithm == "KNN" else np.unique(
+                np.concatenate([np.asarray(y_test), np.asarray(y_pred)])
+            )
 
             cm = confusion_matrix(
                 y_test,
@@ -1211,7 +958,7 @@ else:
             st.pyplot(fig, use_container_width=True)
             plt.close(fig)
 
-            # Tableau des prédictions
+            # Détail des prédictions
             st.markdown("#### Détail des prédictions")
 
             results = X_test.copy()
@@ -1229,7 +976,7 @@ else:
                 use_container_width=True
             )
 
-            # Téléchargement des résultats
+            # Téléchargement
             st.download_button(
                 "⬇️ Télécharger les résultats (CSV)",
                 results.to_csv(index=False).encode("utf-8"),
@@ -1237,3 +984,276 @@ else:
                 "text/csv",
                 use_container_width=True
             )
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# VOLET RÉGRESSION
+# ══════════════════════════════════════════════════════════════════════════════
+else:
+    st.header('4. Régression')
+    st.caption(
+        "Régression linéaire simple (1 variable) et multiple (plusieurs variables) "
+        "pour prédire une variable cible **continue**."
+    )
+
+    # 1. Vérifications
+    if len(nums) < 2:
+        st.warning(
+            "Il faut au moins 2 colonnes numériques (1 cible + 1 variable explicative). "
+            "Encodez les colonnes catégorielles dans Prétraitement si besoin."
+        )
+        st.stop()
+
+    # 2. Choix du type de régression
+    st.subheader('1. Type de régression')
+    reg_mode = st.radio(
+        'Modèle',
+        ['Régression simple', 'Régression multiple', 'Comparer simple et multiple'],
+        horizontal=True,
+        help="Simple : Y = aX + b (une seule variable). "
+             "Multiple : Y = b0 + b1·X1 + ... + bn·Xn."
+    )
+
+    # 3. Configuration des données
+    st.subheader('2. Configuration des données')
+    target_r = st.selectbox(
+        'Variable cible (continue)', nums,
+        help="La cible doit être une valeur numérique continue (ex : prix, progression d'une maladie)."
+    )
+    feats_available = [c for c in nums if c != target_r]
+
+    if df[target_r].nunique() <= 10:
+        st.warning(
+            f"⚠️ « {target_r} » ne prend que {df[target_r].nunique()} valeurs distinctes : "
+            "elle ressemble à une variable de classe. Utilisez plutôt le volet Classification."
+        )
+
+    simple_feat = None
+    if reg_mode in ['Régression simple', 'Comparer simple et multiple']:
+        default_idx = feats_available.index('bmi') if 'bmi' in feats_available else 0
+        simple_feat = st.selectbox(
+            'Variable explicative pour la régression simple (X)',
+            feats_available, index=default_idx
+        )
+
+    multi_feats = []
+    if reg_mode in ['Régression multiple', 'Comparer simple et multiple']:
+        multi_feats = st.multiselect(
+            'Variables explicatives pour la régression multiple',
+            feats_available, default=feats_available
+        )
+        if len(multi_feats) < 2:
+            st.warning('⚠️ Sélectionnez au moins 2 variables pour la régression multiple.')
+            st.stop()
+
+    used_cols = list(dict.fromkeys(([simple_feat] if simple_feat else []) + multi_feats + [target_r]))
+    data_r = df[used_cols].dropna()
+
+    if len(data_r) < 10:
+        st.warning('⚠️ Pas assez de données (moins de 10 lignes après suppression des NaN).')
+        st.stop()
+    if len(data_r) < len(df):
+        st.info(f"ℹ️ {len(df) - len(data_r)} ligne(s) exclues (NaN). La régression portera sur **{len(data_r)} lignes**.")
+
+    # 4. Corrélations avec la cible
+    with st.expander('📊 Corrélations avec la cible', expanded=False):
+        corr_all = df[feats_available + [target_r]].corr()[target_r].drop(target_r).sort_values(ascending=False)
+        st.dataframe(corr_all.rename('Corrélation').round(3).to_frame(), use_container_width=True)
+        fig_c, ax_c = plt.subplots(figsize=(8, 5))
+        sns.heatmap(df[feats_available + [target_r]].corr(), annot=len(feats_available) <= 12,
+                    fmt='.2f', cmap='coolwarm', center=0, ax=ax_c)
+        ax_c.set_title('Matrice de corrélation', fontsize=13, fontweight='bold')
+        st.pyplot(fig_c, use_container_width=True)
+        plt.close(fig_c)
+
+    # 5. Paramètres d'apprentissage
+    st.markdown('---')
+    st.subheader("3. Paramètres d'apprentissage")
+    p1, p2 = st.columns(2)
+    test_pct = p1.slider('Pourcentage des données de test', 10, 40, 20, 5, key='reg_test')
+    seed = p2.number_input('Graine aléatoire (random_state)', 0, 9999, 42, key='reg_seed')
+
+    y_all = data_r[target_r]
+    idx_train, idx_test = train_test_split(
+        data_r.index, test_size=test_pct / 100, random_state=int(seed)
+    )
+    y_train_r, y_test_r = y_all.loc[idx_train], y_all.loc[idx_test]
+    st.caption(f'Apprentissage : {len(idx_train)} observations | Test : {len(idx_test)} observations')
+
+    st.markdown('---')
+
+    # ── Fonctions utilitaires ─────────────────────────────────────────────
+    def reg_metrics(y_true, y_pred):
+        mse = mean_squared_error(y_true, y_pred)
+        return {
+            'MSE': mse,
+            'RMSE': float(np.sqrt(mse)),
+            'MAE': mean_absolute_error(y_true, y_pred),
+            'R²': r2_score(y_true, y_pred),
+        }
+
+    def fit_model(feats):
+        mdl = LinearRegression().fit(data_r.loc[idx_train, feats], y_train_r)
+        pred = mdl.predict(data_r.loc[idx_test, feats])
+        return mdl, pred
+
+    def equation(mdl, feats):
+        if len(feats) == 1:
+            return f"{target_r} = {mdl.coef_[0]:.4f} × {feats[0]} + {mdl.intercept_:.4f}"
+        terms = ' + '.join(f"({c:.3f}·{n})" for n, c in zip(feats, mdl.coef_))
+        return f"{target_r} = {mdl.intercept_:.3f} + {terms}"
+
+    # 6. Lancement
+    if st.button('🚀 Lancer la régression', use_container_width=True):
+        models = {}   # nom -> (modèle, prédictions, liste de variables)
+
+        with st.spinner('Régression en cours...'):
+            if simple_feat:
+                m_s, p_s = fit_model([simple_feat])
+                models[f'Simple ({simple_feat})'] = (m_s, p_s, [simple_feat])
+            if multi_feats:
+                m_m, p_m = fit_model(multi_feats)
+                models[f'Multiple ({len(multi_feats)} variables)'] = (m_m, p_m, multi_feats)
+
+        st.success('Régression terminée avec succès !')
+
+        # ── Régression simple : équation + droite ─────────────────────────
+        if simple_feat:
+            name_s = f'Simple ({simple_feat})'
+            mdl_s, pred_s, _ = models[name_s]
+            st.markdown('### 📈 Régression linéaire simple')
+            a, b = mdl_s.coef_[0], mdl_s.intercept_
+            st.code(equation(mdl_s, [simple_feat]), language=None)
+            st.caption(
+                f"Pente a = {a:.4f} : quand « {simple_feat} » augmente d'une unité, "
+                f"« {target_r} » {'augmente' if a > 0 else 'diminue'} en moyenne de {abs(a):.4f}. "
+                f"Ordonnée à l'origine b = {b:.4f}."
+            )
+
+            fig, ax = plt.subplots(figsize=(9, 5.5))
+            ax.scatter(data_r.loc[idx_train, simple_feat], y_train_r, alpha=.4, label='Apprentissage')
+            ax.scatter(data_r.loc[idx_test, simple_feat], y_test_r, alpha=.8, color='green', label='Test')
+            xs = np.linspace(data_r[simple_feat].min(), data_r[simple_feat].max(), 100)
+            ax.plot(xs, mdl_s.predict(pd.DataFrame({simple_feat: xs})), color='red', lw=2,
+                    label='Droite de régression')
+            ax.set_xlabel(simple_feat); ax.set_ylabel(target_r)
+            ax.set_title('Régression linéaire simple', fontsize=14, fontweight='bold')
+            ax.grid(True, alpha=.25); ax.legend()
+            st.pyplot(fig, use_container_width=True)
+            plt.close(fig)
+
+        # ── Régression multiple : coefficients ────────────────────────────
+        if multi_feats:
+            name_m = f'Multiple ({len(multi_feats)} variables)'
+            mdl_m, pred_m, _ = models[name_m]
+            st.markdown('### 📊 Régression linéaire multiple')
+            st.code(equation(mdl_m, multi_feats), language=None)
+
+            coefs = pd.Series(mdl_m.coef_, index=multi_feats).sort_values()
+            fig, ax = plt.subplots(figsize=(8, max(3.5, 0.45 * len(coefs) + 1.5)))
+            colors = ['#E45756' if v < 0 else '#4C78A8' for v in coefs.values]
+            ax.barh(coefs.index, coefs.values, color=colors)
+            ax.axvline(0, color='k', lw=.8)
+            ax.set_title('Coefficients de la régression multiple', fontsize=14, fontweight='bold')
+            ax.grid(True, axis='x', alpha=.25)
+            st.pyplot(fig, use_container_width=True)
+            plt.close(fig)
+            st.caption(
+                "Un coefficient positif augmente la valeur prédite, un coefficient négatif la diminue "
+                "(toutes choses égales par ailleurs). Les coefficients ne sont comparables entre eux que "
+                "si les variables sont à la même échelle (voir Prétraitement → Normalisation). "
+                "Des variables fortement corrélées entre elles (multicolinéarité) peuvent rendre les coefficients instables."
+            )
+
+        # ── Évaluation : métriques de régression ──────────────────────────
+        st.markdown('### 🎯 Évaluation : métriques de régression')
+        st.caption("La cible est continue : on utilise MSE, RMSE, MAE et R².")
+        res_df = pd.DataFrame({n: reg_metrics(y_test_r, v[1]) for n, v in models.items()}).T
+        st.dataframe(res_df.round(4), use_container_width=True)
+
+        cm_cols = st.columns(len(models))
+        for col_, (n, v) in zip(cm_cols, models.items()):
+            r2v = r2_score(y_test_r, v[1])
+            col_.metric(f'R² — {n}', f'{r2v:.3f}',
+                        help="Part de la variance de la cible expliquée par le modèle (1 = parfait, 0 = pas mieux que la moyenne).")
+
+        if len(models) == 2:
+            names = list(models.keys())
+            r2_a = r2_score(y_test_r, models[names[0]][1])
+            r2_b = r2_score(y_test_r, models[names[1]][1])
+            best = names[0] if r2_a >= r2_b else names[1]
+            st.info(f"ℹ️ Meilleur modèle selon le R² : **{best}**.")
+
+        # Réel vs prédit
+        fig, axes = plt.subplots(1, len(models), figsize=(6 * len(models), 5), squeeze=False)
+        for ax, (n, v) in zip(axes[0], models.items()):
+            ax.scatter(y_test_r, v[1], alpha=.6)
+            lim = [min(y_test_r.min(), v[1].min()), max(y_test_r.max(), v[1].max())]
+            ax.plot(lim, lim, 'r--', label='Prédiction parfaite')
+            ax.set_xlabel('Valeur réelle'); ax.set_ylabel('Valeur prédite')
+            ax.set_title(n, fontsize=13, fontweight='bold')
+            ax.grid(True, alpha=.25); ax.legend()
+        plt.tight_layout()
+        st.pyplot(fig, use_container_width=True)
+        plt.close(fig)
+
+        # Résidus
+        with st.expander('📉 Analyse des résidus'):
+            fig, axes = plt.subplots(1, len(models), figsize=(6 * len(models), 4.5), squeeze=False)
+            for ax, (n, v) in zip(axes[0], models.items()):
+                resid = y_test_r.values - v[1]
+                ax.scatter(v[1], resid, alpha=.6)
+                ax.axhline(0, color='r', ls='--')
+                ax.set_xlabel('Valeur prédite'); ax.set_ylabel('Résidu (réel − prédit)')
+                ax.set_title(n, fontsize=13, fontweight='bold')
+                ax.grid(True, alpha=.25)
+            plt.tight_layout()
+            st.pyplot(fig, use_container_width=True)
+            plt.close(fig)
+            st.caption("Des résidus répartis au hasard autour de 0 indiquent un bon ajustement linéaire.")
+
+        # ── Évaluation : métriques de classification (cible binarisée) ────
+        st.markdown('### 🧮 Métriques de classification (cible binarisée)')
+        st.caption(
+            "Accuracy, Precision, Recall et F1 sont des métriques de classification : on binarise donc la cible. "
+            "Classe 1 si la valeur > médiane du jeu d'apprentissage, sinon 0 ; "
+            "les prédictions sont binarisées avec le même seuil."
+        )
+        seuil = y_train_r.median()
+        st.write(f"Seuil (médiane d'apprentissage) : **{seuil:.3f}**")
+        yb_true = (y_test_r > seuil).astype(int)
+
+        clf_rows, yb_preds = {}, {}
+        for n, v in models.items():
+            yb = (v[1] > seuil).astype(int)
+            yb_preds[n] = yb
+            clf_rows[n] = {
+                'Accuracy': accuracy_score(yb_true, yb),
+                'Precision': precision_score(yb_true, yb, zero_division=0),
+                'Recall': recall_score(yb_true, yb, zero_division=0),
+                'F1-score': f1_score(yb_true, yb, zero_division=0),
+            }
+        st.dataframe(pd.DataFrame(clf_rows).T.round(4), use_container_width=True)
+
+        fig, axes = plt.subplots(1, len(models), figsize=(5 * len(models), 4), squeeze=False)
+        for ax, (n, yb) in zip(axes[0], yb_preds.items()):
+            ConfusionMatrixDisplay(confusion_matrix(yb_true, yb, labels=[0, 1])).plot(ax=ax, colorbar=False)
+            ax.set_title(f'Matrice de confusion — {n}', fontsize=11, fontweight='bold')
+        plt.tight_layout()
+        st.pyplot(fig, use_container_width=True)
+        plt.close(fig)
+
+        # ── Détail des prédictions + téléchargement ───────────────────────
+        st.markdown('### 📋 Détail des prédictions')
+        out = data_r.loc[idx_test].copy()
+        out['Valeur réelle'] = y_test_r
+        for n, v in models.items():
+            out[f'Prédit — {n}'] = np.round(v[1], 3)
+            out[f'Erreur — {n}'] = np.round(y_test_r.values - v[1], 3)
+        st.dataframe(out, use_container_width=True, height=400)
+        st.download_button(
+            '⬇️ Télécharger les résultats (CSV)',
+            out.to_csv(index=False).encode('utf-8'),
+            'resultats_regression.csv', 'text/csv',
+            use_container_width=True
+        )
