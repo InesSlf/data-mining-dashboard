@@ -941,6 +941,7 @@ else:
             )
 
 else:
+    
     st.header('3. Classification')
 
     # Choix de l'algorithme
