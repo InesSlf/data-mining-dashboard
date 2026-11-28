@@ -681,6 +681,246 @@ elif volet == 'Clustering':
 # ══════════════════════════════════════════════════════════════════════════════
 # VOLET CLASSIFICATION
 # ══════════════════════════════════════════════════════════════════════════════
+
 else:
     st.header('3. Classification')
-    st.warning('⚠️ Partie classification désactivée. Le bouton est conservé uniquement dans la navigation.')
+    st.subheader('Algorithme KNN (K-Nearest Neighbors)')
+
+    st.info(
+        "Le KNN est un algorithme de classification supervisée. "
+        "Il classe une observation selon les classes de ses K plus proches voisins."
+    )
+
+    # Vérification des colonnes
+    if len(df.columns) < 2:
+        st.warning("⚠️ Le dataset doit contenir au moins deux colonnes.")
+        st.stop()
+
+    # Choix de la variable cible
+    st.markdown("### 1. Configuration des données")
+
+    target = st.selectbox(
+        "Choisir la variable cible (Target)",
+        df.columns
+    )
+
+    # Variables explicatives numériques
+    available_features = [
+        c for c in nums if c != target
+    ]
+
+    if not available_features:
+        st.warning(
+            "⚠️ Aucune variable numérique explicative disponible. "
+            "Encodez d'abord les variables catégorielles dans Prétraitement."
+        )
+        st.stop()
+
+    features = st.multiselect(
+        "Choisir les variables explicatives",
+        available_features,
+        default=available_features
+    )
+
+    if not features:
+        st.warning("⚠️ Sélectionnez au moins une variable explicative.")
+        st.stop()
+
+    # Préparation des données
+    data = df[features + [target]].dropna()
+
+    X = data[features]
+    y = data[target]
+
+    st.markdown("### 2. Informations sur les données")
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Observations disponibles", len(data))
+    c2.metric("Variables explicatives", len(features))
+    c3.metric("Nombre de classes", y.nunique())
+
+    if y.nunique() < 2:
+        st.warning("⚠️ La variable cible doit contenir au moins deux classes.")
+        st.stop()
+
+    if len(data) < 5:
+        st.warning("⚠️ Pas assez de données pour effectuer une classification.")
+        st.stop()
+
+    st.markdown("#### Répartition des classes")
+    st.dataframe(
+        y.value_counts().rename_axis("Classe").reset_index(name="Effectif"),
+        use_container_width=True
+    )
+
+    # Paramètres
+    st.markdown("---")
+    st.markdown("### 3. Paramètres du KNN")
+
+    col1, col2, col3 = st.columns(3)
+
+    test_size = col1.slider(
+        "Pourcentage des données de test",
+        10, 40, 20, 5
+    )
+
+    weights = col2.selectbox(
+        "Pondération des voisins",
+        ["uniform", "distance"],
+        help="uniform : même poids pour chaque voisin. distance : les voisins proches ont plus d'influence."
+    )
+
+    metric = col3.selectbox(
+        "Distance",
+        ["euclidean", "manhattan"],
+        help="Euclidean : distance euclidienne. Manhattan : somme des différences absolues."
+    )
+
+    # Division apprentissage / test
+    test_count = math.ceil(len(data) * test_size / 100)
+    train_count = len(data) - test_count
+
+    if train_count < 1 or test_count < 1:
+        st.warning("⚠️ Nombre de données insuffisant pour cette division.")
+        st.stop()
+
+    # Stratification uniquement si chaque classe peut être représentée
+    class_counts = y.value_counts()
+    stratify_y = (
+        y if class_counts.min() >= 2
+        and test_count >= y.nunique()
+        and train_count >= y.nunique()
+        else None
+    )
+
+    if stratify_y is None:
+        st.warning(
+            "⚠️ La répartition exacte des classes entre apprentissage "
+            "et test n'est pas garantie."
+        )
+
+    X_train, X_test, y_train, y_test = train_test_split(
+        X,
+        y,
+        test_size=test_size / 100,
+        random_state=42,
+        stratify=stratify_y
+    )
+
+    st.caption(
+        f"Apprentissage : {len(X_train)} observations | "
+        f"Test : {len(X_test)} observations"
+    )
+
+    k = st.slider(
+        "Nombre de voisins (K)",
+        min_value=1,
+        max_value=min(20, len(X_train)),
+        value=min(5, len(X_train))
+    )
+
+    # Lancement du KNN
+    st.markdown("---")
+
+    if st.button("🚀 Lancer la classification KNN", use_container_width=True):
+
+        with st.spinner("Classification en cours..."):
+
+            # Pipeline : normalisation + KNN
+            model = Pipeline([
+                ("scaler", StandardScaler()),
+                ("knn", KNeighborsClassifier(
+                    n_neighbors=k,
+                    weights=weights,
+                    metric=metric
+                ))
+            ])
+
+            model.fit(X_train, y_train)
+
+            # Prédictions
+            y_pred = model.predict(X_test)
+
+            # Évaluation
+            accuracy = accuracy_score(y_test, y_pred)
+
+            st.success("✅ Classification KNN terminée avec succès !")
+
+            # Métriques
+            st.markdown("### 4. Résultats de classification")
+
+            c1, c2, c3 = st.columns(3)
+
+            c1.metric("Accuracy", f"{accuracy * 100:.2f}%")
+            c2.metric("Données d'apprentissage", len(X_train))
+            c3.metric("Données de test", len(X_test))
+
+            # Rapport de classification
+            st.markdown("#### Rapport de classification")
+
+            report = classification_report(
+                y_test,
+                y_pred,
+                output_dict=True,
+                zero_division=0
+            )
+
+            report_df = pd.DataFrame(report).T.round(4)
+
+            st.dataframe(
+                report_df,
+                use_container_width=True
+            )
+
+            # Matrice de confusion
+            st.markdown("#### Matrice de confusion")
+
+            cm = confusion_matrix(
+                y_test,
+                y_pred,
+                labels=model.classes_
+            )
+
+            fig, ax = plt.subplots(figsize=(8, 6))
+
+            sns.heatmap(
+                cm,
+                annot=True,
+                fmt="d",
+                cmap="Blues",
+                xticklabels=model.classes_,
+                yticklabels=model.classes_,
+                ax=ax
+            )
+
+            ax.set_xlabel("Classe prédite")
+            ax.set_ylabel("Classe réelle")
+            ax.set_title("Matrice de confusion - KNN")
+
+            st.pyplot(fig, use_container_width=True)
+
+            # Tableau des prédictions
+            st.markdown("#### Détail des prédictions")
+
+            results = X_test.copy()
+            results["Classe réelle"] = y_test
+            results["Classe prédite"] = y_pred
+            results["Résultat"] = np.where(
+                y_test.to_numpy() == y_pred,
+                "Correct",
+                "Incorrect"
+            )
+
+            st.dataframe(
+                results,
+                use_container_width=True
+            )
+
+            # Téléchargement
+            st.download_button(
+                "⬇️ Télécharger les résultats (CSV)",
+                results.to_csv(index=False).encode("utf-8"),
+                "resultats_knn.csv",
+                "text/csv",
+                use_container_width=True
+            )
