@@ -731,8 +731,15 @@ else:
 
     X = data[features]
     y = data[target]
-
-    st.markdown("### 2. Informations sur les données")
+    # Vérifier que la cible contient des classes
+    if pd.api.types.is_numeric_dtype(y):
+        if y.nunique() > 20:
+            st.error(
+            "La variable cible semble continue. "
+            "KNN Classification nécessite une variable catégorielle."
+        )
+        st.stop()
+        st.markdown("### 2. Informations sur les données")
 
     c1, c2, c3 = st.columns(3)
     c1.metric("Observations disponibles", len(data))
