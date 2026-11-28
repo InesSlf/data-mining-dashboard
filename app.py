@@ -13,6 +13,14 @@ from sklearn.metrics import (
     confusion_matrix
 )
 import math
+from sklearn.naive_bayes import GaussianNB
+from sklearn.utils.multiclass import type_of_target
+from sklearn.metrics import (
+    accuracy_score,
+    classification_report,
+    confusion_matrix,
+    ConfusionMatrixDisplay
+)
 from scipy.cluster.hierarchy import linkage, dendrogram
 from modules.data_loader import load_data
 from modules.preprocessing import clean_missing, normalize, remove_duplicates, encode_categorical, find_duplicates, encoding_preview
