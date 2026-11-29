@@ -24,7 +24,7 @@ from sklearn.metrics import (
     f1_score,
 )
 from scipy.cluster.hierarchy import linkage, dendrogram
-from modules.data_loader import load_data
+from modules.data_loader import load_data, SUPPORTED_TYPES
 from modules.preprocessing import clean_missing, normalize, remove_duplicates, encode_categorical, find_duplicates, encoding_preview
 from modules.clustering import run, elbow, best_k_from_elbow, sil, sil_samples, summary, project, reps, max_diameter
 
@@ -97,7 +97,7 @@ st.markdown("""
 # ══════════════════════════════════════════════════════════════════════════════
 with st.sidebar:
     st.markdown('### 📂 Chargement')
-    f = st.file_uploader('Importer un dataset CSV ou Excel', type=['csv', 'xlsx', 'xls'])
+    f = st.file_uploader('Importer un dataset', type=SUPPORTED_TYPES)
 
     st.markdown('---')
     st.markdown('### 🧭 Navigation')
@@ -144,9 +144,9 @@ if f is None:
     st.markdown("""
 <div class='card' style='text-align:center; padding:40px;'>
     <h2 style='color:#1F4E79'>👆 Commencez par importer un fichier</h2>
-    <p>Utilisez le panneau de gauche pour charger un fichier <b>CSV</b> ou <b>Excel (.xlsx / .xls)</b>.<br>
+    <p>Utilisez le panneau de gauche pour charger un fichier <b>CSV, TSV, TXT, Excel, ODS, JSON, Parquet ou ARFF</b>.<br>
     L'interface se débloquera automatiquement après le chargement.</p><br>
-    <b>Formats acceptés :</b> CSV (séparateur auto-détecté), Excel<br>
+    <b>Formats acceptés :</b> .csv .tsv .txt (séparateur auto-détecté), .xlsx .xls .ods, .json, .parquet, .arff<br>
     <b>Encodages supportés :</b> UTF-8, Latin-1
 </div>
 """, unsafe_allow_html=True)
